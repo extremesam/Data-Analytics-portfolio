@@ -1,0 +1,95 @@
+// ============================================================
+// HR ANALYTICS — DAX  |  Tables: FactEmployee, DimDepartment, DimCalendar
+// Snapshot date of the data: 31 Dec 2024
+// ============================================================
+
+// ---------- CALCULATED COLUMNS (FactEmployee) ----------
+Compa Ratio =
+DIVIDE (
+    FactEmployee[Annual Salary],
+    CALCULATE (
+        MEDIAN ( FactEmployee[Annual Salary] ),
+        ALLEXCEPT ( FactEmployee, FactEmployee[Department], FactEmployee[Job Role] )
+    )
+)
+
+Pay Position =
+SWITCH ( TRUE (),
+    FactEmployee[Compa Ratio] < 0.9, "Below role median",
+    FactEmployee[Compa Ratio] > 1.1, "Above role median",
+    "At role median"
+)
+
+Pay Position Sort =
+SWITCH ( FactEmployee[Pay Position], "Below role median", 1, "At role median", 2, 3 )
+
+// ---------- HEADCOUNT & ATTRITION ----------
+Total Employees  = COUNTROWS ( FactEmployee )
+Active Employees = CALCULATE ( [Total Employees], FactEmployee[Employment Status] = "Active" )
+Leavers          = SUM ( FactEmployee[Attrition Flag] )
+Attrition Rate   = DIVIDE ( [Leavers], [Total Employees] )
+
+Company Attrition Rate = CALCULATE ( [Attrition Rate], REMOVEFILTERS () )
+Attrition vs Company (pp) = ( [Attrition Rate] - [Company Attrition Rate] ) * 100
+
+// ---------- FLIGHT RISK (ACTIVE STAFF ONLY) ----------
+Flight Risk Employees = SUM ( FactEmployee[Flight Risk Flag] )
+Flight Risk % of Active = DIVIDE ( [Flight Risk Employees], [Active Employees] )
+Critical Risk Active =
+CALCULATE ( [Total Employees], FactEmployee[Employment Status] = "Active", FactEmployee[Risk Band] = "Critical" )
+Payroll at Risk ($) =
+CALCULATE ( SUM ( FactEmployee[Annual Salary] ), FactEmployee[Flight Risk Flag] = 1 )
+Star Performers at Risk =
+CALCULATE ( [Total Employees], FactEmployee[Flight Risk Flag] = 1, FactEmployee[Star Performer Flag] = 1 )
+Avg Risk Score (Active) =
+CALCULATE ( AVERAGE ( FactEmployee[Attrition Risk Score] ), FactEmployee[Employment Status] = "Active" )
+
+// ---------- COMPENSATION ----------
+Avg Salary        = AVERAGE ( FactEmployee[Annual Salary] )
+Median Salary     = MEDIAN ( FactEmployee[Annual Salary] )
+Total Payroll     = SUM ( FactEmployee[Annual Salary] )
+Active Payroll    = CALCULATE ( [Total Payroll], FactEmployee[Employment Status] = "Active" )
+Avg Compa Ratio   = AVERAGE ( FactEmployee[Compa Ratio] )
+Attrition Rate – Below Median Pay =
+CALCULATE ( [Attrition Rate], FactEmployee[Pay Position] = "Below role median" )
+Attrition Rate – Above Median Pay =
+CALCULATE ( [Attrition Rate], FactEmployee[Pay Position] = "Above role median" )
+Pay Attrition Gap (pp) = ( [Attrition Rate – Below Median Pay] - [Attrition Rate – Above Median Pay] ) * 100
+
+// ---------- TENURE, PROMOTION, PERFORMANCE ----------
+Avg Tenure (Yrs)        = AVERAGE ( FactEmployee[Tenure Years] )
+Early Tenure Attrition  = CALCULATE ( [Attrition Rate], FactEmployee[Tenure Years] <= 1 )
+Avg Years Since Promo   = AVERAGE ( FactEmployee[Years Since Promotion] )
+Stagnant Employees (3+ yrs no promo) = SUM ( FactEmployee[Stagnant Flag] )
+Star Performer % = DIVIDE ( SUM ( FactEmployee[Star Performer Flag] ), [Total Employees] )
+Star Performer Attrition = CALCULATE ( [Attrition Rate], FactEmployee[Star Performer Flag] = 1 )
+
+// ---------- ENGAGEMENT & WORKLOAD ----------
+Avg Job Satisfaction = AVERAGE ( FactEmployee[Job Satisfaction Score] )
+% Dissatisfied =
+DIVIDE ( CALCULATE ( [Total Employees], FactEmployee[Job Satisfaction Score] <= 2 ), [Total Employees] )
+Avg WLB      = AVERAGE ( FactEmployee[WLB Score] )
+Avg Manager Rating = AVERAGE ( FactEmployee[Manager Rating] )
+Overtime %   = DIVIDE ( SUM ( FactEmployee[Overtime Flag] ), [Total Employees] )
+Avg Training Hours = AVERAGE ( FactEmployee[Training Hours] )
+
+// ---------- DIVERSITY ----------
+Female % = DIVIDE ( CALCULATE ( [Total Employees], FactEmployee[Gender] = "Female" ), [Total Employees] )
+Male %   = 1 - [Female %]
+
+// ---------- STORYTELLING / FORMATTING ----------
+Attrition Colour =
+SWITCH ( TRUE (),
+    [Attrition Rate] >= 0.55, "#C0392B",
+    [Attrition Rate] >= [Company Attrition Rate], "#E67E22",
+    "#2E86AB" )
+
+Dynamic Title – Attrition =
+"Attrition: " & FORMAT ( [Attrition Rate], "0.0%" ) &
+IF ( ISFILTERED ( DimDepartment[Department] ),
+     " in " & SELECTEDVALUE ( DimDepartment[Department], "selected departments" ),
+     " company-wide" )
+
+Insight – Dept Worst =
+VAR t = TOPN ( 1, ALL ( DimDepartment[Department] ), [Attrition Rate], DESC )
+RETURN MAXX ( t, DimDepartment[Department] ) & " has the highest attrition"
